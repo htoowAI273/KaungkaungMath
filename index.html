@@ -120,7 +120,6 @@
 
   .hidden { display: none; }
 
-  /* Balloons Container */
   #balloon-container {
     position: fixed;
     top: 0;
@@ -165,7 +164,6 @@
 <div class="card">
   <div class="title">ကောင်းကောင်းရဲ့ သင်္ချာဂိမ်း</div>
 
-  <!-- Start Screen -->
   <div id="start-screen">
     <p style="font-size:1.1rem; color:#555; margin: 18px 0;">
       ၁ ကနေ ၁၀ ကြား ဂဏန်းလေးတွေ ပေါင်းကြမယ်နော်။<br>တစ်ပွဲမှာ မေးခွန်း ၁၀ ခု ပါမယ်။
@@ -173,7 +171,6 @@
     <button class="btn-start" onclick="startGame()">ဂိမ်းစဆော့မယ်</button>
   </div>
 
-  <!-- Game Screen -->
   <div id="game-screen" class="hidden">
     <div class="stats">
       <span id="q-count">မေးခွန်း ၁ / ၁၀</span>
@@ -187,7 +184,6 @@
     <div class="feedback" id="feedback"></div>
   </div>
 
-  <!-- End Screen -->
   <div id="end-screen" class="hidden">
     <div style="font-size: 3.5rem; margin: 10px 0;">🎉</div>
     <h2 style="color:#00b894; margin-bottom:10px;">တော်လိုက်တာ ကောင်းကောင်းရေ!</h2>
@@ -207,24 +203,61 @@
   const totalQ = 10;
   let correctAnswer = 0;
   let isWaiting = false;
+  let audioCtx = null;
 
-  // မြန်မာအသံထွက်ပေးရန် function
-  function speakText(text) {
-    if (!('speechSynthesis' in window)) return;
-    window.speechSynthesis.cancel();
-    const utter = new SpeechSynthesisUtterance(text);
-    utter.lang = 'my-MM';
-    utter.rate = 0.95;
-    utter.pitch = 1.25; // မိန်းမအသံ/နွေးထွေးတဲ့အသံဘက် ရောက်အောင်မြှင့်ထားပါတယ်
+  function getAudioCtx() {
+    if (!audioCtx) {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      if (Ctx) audioCtx = new Ctx();
+    }
+    if (audioCtx && audioCtx.state === 'suspended') {
+      audioCtx.resume();
+    }
+    return audioCtx;
+  }
 
-    const voices = window.speechSynthesis.getVoices();
-    const mmVoice = voices.find(v => v.lang.includes('my') || v.name.toLowerCase().includes('burmese') || v.name.toLowerCase().includes('myanmar'));
-    if (mmVoice) utter.voice = mmVoice;
+  function playTone(type) {
+    const ctx = getAudioCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const notes = type === 'good' ? [523.25, 659.25, 783.99] : [300, 220];
+    notes.forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = type === 'good' ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(freq, now + i * 0.12);
+      gain.gain.setValueAtTime(0.2, now + i * 0.12);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.12 + 0.25);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + i * 0.12);
+      osc.stop(now + i * 0.12 + 0.26);
+    });
+  }
 
-    window.speechSynthesis.speak(utter);
+  let currentAudio = null;
+  function speakText(text, type) {
+    playTone(type);
+    if (currentAudio) {
+      currentAudio.pause();
+      currentAudio = null;
+    }
+    const url = `https://translate.google.com/translate_tts?ie=UTF-8&tl=my&client=tw-ob&q=${encodeURIComponent(text)}`;
+    const audio = new Audio(url);
+    currentAudio = audio;
+    audio.play().catch(() => {
+      if ('speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+        const utter = new SpeechSynthesisUtterance(text);
+        utter.lang = 'my-MM';
+        utter.pitch = 1.25;
+        window.speechSynthesis.speak(utter);
+      }
+    });
   }
 
   function startGame() {
+    getAudioCtx();
     currentQ = 0;
     score = 0;
     document.getElementById('balloon-container').innerHTML = '';
@@ -254,7 +287,6 @@
 
     document.getElementById('question').textContent = `${toMM(a)} + ${toMM(b)} = ?`;
 
-    // ရွေးစရာ ၄ ခု ဖန်တီးခြင်း
     const opts = new Set([correctAnswer]);
     while (opts.size < 4) {
       const offset = Math.floor(Math.random() * 7) - 3;
@@ -287,14 +319,14 @@
       document.querySelectorAll('.opt-btn').forEach(b => b.disabled = true);
       fb.textContent = 'ကောင်းကောင်းက တော်လိုက်တာ!';
       fb.className = 'feedback good';
-      speakText('ကောင်းကောင်းက တော်လိုက်တာ');
-      setTimeout(nextQuestion, 1800);
+      speakText('ကောင်းကောင်းက တော်လိုက်တာ', 'good');
+      setTimeout(nextQuestion, 1900);
     } else {
       btn.classList.add('wrong');
       btn.disabled = true;
       fb.textContent = 'ထပ်ကြိုးစားပါဦး ကောင်းကောင်းရေ';
       fb.className = 'feedback bad';
-      speakText('ထပ်ကြိုးစားပါဦး ကောင်းကောင်းရေ');
+      speakText('ထပ်ကြိုးစားပါဦး ကောင်းကောင်းရေ', 'bad');
     }
   }
 
@@ -302,7 +334,7 @@
     document.getElementById('game-screen').classList.add('hidden');
     document.getElementById('end-screen').classList.remove('hidden');
     document.getElementById('final-score').textContent = `ရမှတ် - ${toMM(score)} / ${toMM(totalQ)}`;
-    speakText('ဂုဏ်ယူပါတယ် ကောင်းကောင်းရေ။ အရမ်းတော်တာပဲ');
+    speakText('ဂုဏ်ယူပါတယ် ကောင်းကောင်းရေ။ အရမ်းတော်တာပဲ', 'good');
     launchBalloons();
   }
 
